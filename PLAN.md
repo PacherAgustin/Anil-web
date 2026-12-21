@@ -991,6 +991,21 @@ Memoria del juego de prueba: 128 → 184 MB.
   de «Jugar» (descargar/preparar el motor) no cambiaron. **Verificado en el CI** (commit `0a073b8`, run 50559833429:
   la prueba ahora mira el cuadro desde antes del toque) y **por el usuario en el iPhone** (sitio `c10aa71`).
 - **Cerrada el 20-dic-2026**: el usuario confirmó la barra, el log escondido y la pantalla de carga.
+- **Menú del emulador** (pedido del usuario, 21-dic-2026; reemplaza al log escondido):
+  - Arriba a la izquierda, botón chico **«Emulador»** (11 px, en un cuadro) + los FPS. **La ✕ se sacó de la barra.**
+  - «Emulador» (o mantener apretados los FPS ~2 s, que sigue andando) abre **«Menú del emulador»**: **📋 Log** (el
+    panel de siempre), **📤 Exportar partidas** (.zip de `saves/` + `anil-respaldo.json` → hoja de compartir de iOS; si
+    Safari "vence" el toque, aviso con «📤 Compartir»), **📥 Importar partidas (.zip)** (con el juego andando: pide
+    confirmación, deja el .zip en OPFS `importar-pendiente.zip`, recarga y lo aplica antes del motor; las partidas
+    actuales quedan en `respaldo-previo.zip`; antes de jugar se aplica directo), **✕ Salir del juego** (vuelve al
+    Inicio; con el juego andando pide confirmación) y **Cerrar** (o tocar afuera). Se reusó `backup.js` (Etapas 2+3).
+  - Exportar/importar solo con el motor con hilos (OPFS); en el sin hilos avisa.
+  - Prueba automática: barra «Emulador» + FPS (sin ✕), el menú se abre con el botón y con los FPS, «Log» abre el log,
+    y en la sesión de la app: «Exportar partidas» (se descarga con la partida) e «Importar partidas» con el juego
+    andando (confirmación → recarga → «Arranques: 2»).
+  - **Recomendaciones pendientes de respuesta del usuario** (no hechas): «🔄 Reiniciar el juego» (recargar sin salir),
+    «↩️ Deshacer la última importación» (`respaldo-previo.zip`), «⏸ pausar el juego mientras el menú está abierto»,
+    y una línea chica con la versión del sitio.
 - **Verificado en el CI** (commit `87bb97e`, run 50555857610): ✅ `barra de arriba: solo ✕ y FPS («✕ 60 FPS / 60»)`,
   ✅ `log escondido … (OK)` y ✅ `copiar log` en chromium con hilos (con el .zip subido y el juego de prueba con y
   sin memoria propia), chromium sin hilos y webkit sin hilos · ✅ todo lo anterior; ❌ webkit con hilos (esperable).

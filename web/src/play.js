@@ -5,7 +5,7 @@ import { getBuildInfo, short } from "./build-info.js";
 import { installLog, openLog } from "./log.js";
 import { restoreSaves, startSaveSync } from "./save-sync.js";
 import { getInstalledGame, installGame, forgetGame } from "./game-store.js";
-import { listSaveFiles, readBackup, applyBackup, takePendingImport } from "./backup.js";
+import { listSaveFiles, readBackup, applyBackup, takePendingImport, buildBackup, shareOrDownload, rememberBackup, savePendingImport } from "./backup.js";
 import { isStandalone } from "./app-mode.js";
 // Script de compatibilidad (precarga de mkxp-z): ver compat/zz-anil-web.rb
 import compatRb from "../compat/zz-anil-web.rb?raw";
@@ -67,16 +67,41 @@ function fail(msg, err) {
   throw new Error(msg);
 }
 
-// Log escondido (pedido del usuario): se abre manteniendo apretado el contador de FPS ~2 s. Nada en pantalla
-// lo delata: un toque corto no hace nada. Con un error, también desde «📋 Ver el log» o el botón del aviso.
+// Menú del emulador (pedido del usuario): botón chico «Emulador» arriba a la izquierda (o mantener apretado el
+// contador de FPS ~2 s). Tiene el log, exportar/importar partidas y «✕ Salir del juego».
+// Con un error antes de jugar, el log se abre con «📋 Ver el log» o el botón del aviso.
 $("logopen").onclick = openLog;
+function openEmuMenu() {
+  $("emumenu").hidden = false;
+}
+const closeEmuMenu = () => ($("emumenu").hidden = true);
+$("emubtn").onclick = openEmuMenu;
+$("emuexit").onclick = (e) => {
+  if (engineStarted && !confirm("¿Salir del juego?\nLo que no guardaste se pierde.")) e.preventDefault();
+};
+$("emuclose").onclick = closeEmuMenu;
+$("emumenu").onclick = (e) => e.target === $("emumenu") && closeEmuMenu(); // tocar afuera del cuadro cierra
+$("emulog").onclick = () => {
+  closeEmuMenu();
+  openLog();
+};
+$("emuexport").onclick = () => {
+  closeEmuMenu();
+  doExport();
+};
+$("emuimportfile").onchange = () => {
+  const f = $("emuimportfile").files?.[0];
+  $("emuimportfile").value = "";
+  closeEmuMenu();
+  if (f) doImport(f);
+};
 {
   let timer = 0;
   const cancel = () => clearTimeout(timer);
   $("fps").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     cancel();
-    timer = setTimeout(openLog, 2000);
+    timer = setTimeout(openEmuMenu, 2000);
   });
   for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("fps").addEventListener(ev, cancel);
 }
@@ -585,8 +610,43 @@ function updateSaveInfo() {
       : "";
 }
 
+// Exportar partidas (menú del emulador): .zip con la carpeta saves/ → hoja de compartir de iOS (Archivos / iCloud).
+async function doExport() {
+  if (!USE_OPFS) return notice("Exportar partidas solo anda con el motor con hilos (las partidas de este motor están en IndexedDB).");
+  requestPersist("exportar"); // sin await: share() tiene que llamarse enseguida después del toque
+  let built;
+  try {
+    built = await buildBackup(currentTitle);
+  } catch (e) {
+    console.error("No se pudieron armar las partidas:", e);
+    return notice("❌ No se pudieron exportar las partidas: " + (e?.message || e));
+  }
+  console.log(`Exportar partidas: ${built.file.name} · ${built.count} archivo(s) · ${built.bytes} B`);
+  if (!built.count) return notice("Todavía no hay partidas guardadas.\nGuardá la partida desde el menú del juego y probá de nuevo.", [], 6000);
+  const share = async () => {
+    try {
+      const how = await shareOrDownload(built.file);
+      if (how === "cancel") return notice("Exportación cancelada.", [], 3000);
+      rememberBackup({ name: built.file.name, files: built.count });
+      notice(how === "share" ? `✅ Partidas exportadas: ${built.file.name}` : `✅ Partidas descargadas: ${built.file.name}`, [], 4000);
+    } catch (e) {
+      if (e.name === "NotAllowedError") {
+        // Safari: se "venció" el toque mientras se armaba el .zip → un toque más.
+        notice(`Partidas listas (${built.count} archivo(s)). Tocá «Compartir» para guardarlas en Archivos o iCloud Drive.`, [{ label: "📤 Compartir", onClick: share }]);
+      } else {
+        console.error("No se pudieron compartir las partidas:", e);
+        notice("❌ No se pudieron exportar las partidas: " + (e?.message || e));
+      }
+    }
+  };
+  await share();
+}
+
+// Importar partidas (menú del emulador, con el juego andando) o «Traer mis partidas de Safari» (antes de jugar).
+let engineStarted = false;
 async function doImport(file) {
-  requestPersist("traer partidas");
+  if (!USE_OPFS) return notice("Importar partidas solo anda con el motor con hilos.");
+  requestPersist("importar partidas");
   let backup;
   try {
     backup = await readBackup(file);
@@ -595,8 +655,16 @@ async function doImport(file) {
     return notice("❌ " + (e?.message || e));
   }
   const when = backup.manifest?.created ? new Date(backup.manifest.created).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" }) : file.name;
-  console.log(`Traer partidas: ${file.name} · ${backup.entries.length} archivo(s) · creado ${when}`);
+  console.log(`Importar partidas: ${file.name} · ${backup.entries.length} archivo(s) · creado ${when}`);
   try {
+    if (engineStarted) {
+      // Con el motor andando sus archivos están bloqueados: se aplica al recargar, antes de abrir el motor.
+      if (!confirm(`¿Reemplazar las partidas por las del .zip (${when})?\nEl juego se reinicia; lo que no guardaste se pierde.\nLas partidas actuales quedan en una copia (respaldo-previo.zip).`)) return;
+      await savePendingImport(file, opfsWrite);
+      notice("Importando las partidas… el juego se reinicia.");
+      setTimeout(() => location.reload(), 600);
+      return;
+    }
     const n = await applyBackup(backup, opfsWrite);
     console.log(`Respaldo restaurado: ${n} archivo(s)`);
     $("bring").hidden = true;
@@ -628,7 +696,7 @@ async function setupSavesUi() {
   };
 }
 
-// Importación que quedó pendiente de una versión anterior (se importaba con el juego andando y recargaba).
+// Importación pendiente: se importó con el juego andando (menú del emulador) → se aplica al recargar, antes del motor.
 async function applyPendingImport() {
   if (!USE_OPFS) return;
   try {
@@ -637,8 +705,10 @@ async function applyPendingImport() {
     const backup = await readBackup(file);
     const n = await applyBackup(backup, opfsWrite);
     console.log(`Respaldo restaurado al recargar: ${n} archivo(s)`);
+    notice(`✅ Partidas importadas (${n} archivo(s)). Tocá «Jugar».`, [], 8000);
   } catch (e) {
     console.error("No se pudo restaurar el respaldo pendiente:", e);
+    notice("❌ No se pudieron importar las partidas: " + (e?.message || e));
   }
 }
 
@@ -842,6 +912,7 @@ async function main() {
     $("overlay").hidden = true;
     $("notice").hidden = true;
     startLoading();
+    engineStarted = true;
     phase("Nostalgist.start");
     try {
       const before = engineLines;

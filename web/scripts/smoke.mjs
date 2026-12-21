@@ -160,8 +160,8 @@ async function session(context, query, t0, label, upload) {
       const size = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().width || 0);
       return {
         extra: ["#actions .run", "#backup", "#importbtn"].filter((sel) => document.querySelector(sel)),
-        // Etapa 5: la barra de arriba solo tiene la ✕ y los FPS (sin variante, memoria ni botón «Log»)
-        topbar: ["#variant", "#mem", "#logbtn"].filter((sel) => document.querySelector(sel)),
+        // Etapa 5: la barra de arriba solo tiene «Emulador» y los FPS (sin ✕, variante, memoria ni botón «Log»)
+        topbar: ["#variant", "#mem", "#logbtn", '#topbar a[href="./"]'].filter((sel) => document.querySelector(sel)),
         topText: document.getElementById("topbar").innerText.replace(/\s+/g, " ").trim(),
         a: size("#actions .a"),
         b: size("#actions .b"),
@@ -190,7 +190,8 @@ async function session(context, query, t0, label, upload) {
       }
     }
     // Panel de Log: "Copiar log" tiene que confirmar la copia (el usuario manda el log desde el iPhone).
-    // Etapa 5: el log está escondido: se abre manteniendo apretado el contador de FPS ~2 s (un toque corto no).
+    // Etapa 5: el menú del emulador está escondido: se abre manteniendo apretado el contador de FPS ~2 s (un toque
+    // corto no); ahí «📋 Log» abre el log.
     let copy = "?";
     let hidden = "?";
     try {
@@ -198,14 +199,20 @@ async function session(context, query, t0, label, upload) {
       await page.waitForTimeout(300);
       await page.dispatchEvent("#fps", "pointerup");
       await page.waitForTimeout(2200);
-      const afterTap = await page.isHidden("#log");
+      const afterTap = await page.isHidden("#emumenu");
       await page.dispatchEvent("#fps", "pointerdown");
       await page.waitForTimeout(1200);
-      const at1s = await page.isHidden("#log");
+      const at1s = await page.isHidden("#emumenu");
       await page.waitForTimeout(1300);
-      const at2s = await page.isVisible("#log");
+      const at2s = await page.isVisible("#emumenu");
       await page.dispatchEvent("#fps", "pointerup");
-      hidden = afterTap && at1s && at2s ? "OK" : `toque corto ${afterTap ? "no abre" : "ABRE"} · 1,2 s ${at1s ? "cerrado" : "ABIERTO"} · 2,5 s ${at2s ? "abierto" : "CERRADO"}`;
+      await page.click("#emuclose");
+      await page.click("#emubtn"); // el botón «Emulador» también lo abre
+      const byBtn = await page.isVisible("#emumenu");
+      const items = (await page.innerText("#emumenu")).replace(/\s+/g, " ").trim() + (byBtn ? "" : " · «Emulador» NO ABRE");
+      await page.click("#emulog");
+      const logOpen = (await page.isVisible("#log")) && (await page.isHidden("#emumenu"));
+      hidden = afterTap && at1s && at2s && logOpen && byBtn && items.includes("Salir del juego") ? `OK · «${items}»` : `toque corto ${afterTap ? "no abre" : "ABRE"} · 1,2 s ${at1s ? "cerrado" : "ABIERTO"} · 2,5 s ${at2s ? "abierto" : "CERRADO"} · Log ${logOpen ? "abre" : "NO ABRE"} · «${items}»`;
       await page.click("#logcopy");
       await page.waitForTimeout(500);
       copy = (await page.textContent("#logcopy")).trim();
@@ -310,6 +317,42 @@ async function appSession(context, query, t0, upload, backupPath) {
     const b1 = await waitBoots(from);
     const mode = logs.some((l) => l.includes("Modo: app de la pantalla de inicio"));
     checks.push(`${bring0 && !bring1 && mode && n1.startsWith("✅") && b1 === "2" ? "✅" : "❌"} app: «Traer mis partidas de Safari» (botón ${bring0 ? "sí" : "no"} → ${bring1 ? "sigue" : "se va"} · Arranques: ${b1})`);
+    // Menú del emulador con el juego andando: «📤 Exportar partidas» (sin hoja de compartir en el CI → se descarga) e
+    // «📥 Importar partidas» (pide confirmación, recarga y aplica el .zip antes del motor → vuelve a "Arranques: 2").
+    await page.waitForTimeout(3000);
+    const openMenu = async () => {
+      await page.click("#emubtn");
+      await page.waitForSelector("#emumenu:not([hidden])", { timeout: 5000 });
+    };
+    let exp = "?";
+    try {
+      await openMenu();
+      const dl = page.waitForEvent("download", { timeout: 30000 });
+      await page.click("#emuexport");
+      const d = await dl;
+      const path = join(tmpdir(), "menu-" + d.suggestedFilename());
+      await d.saveAs(path);
+      const list = execFileSync("unzip", ["-l", path]).toString();
+      exp = /saves\/.*\.rxdata/.test(list) && /anil-respaldo\.json/.test(list) ? "OK " + d.suggestedFilename() : "sin partidas en el .zip";
+    } catch (e) {
+      exp = "error: " + e.message.split("\n")[0];
+    }
+    checks.push(`${exp.startsWith("OK") ? "✅" : "❌"} menú del emulador: «Exportar partidas» (${exp})`);
+    let dialog = "";
+    page.once("dialog", (d) => {
+      dialog = d.message().split("\n")[0];
+      d.accept();
+    });
+    await openMenu();
+    const from2 = logs.length;
+    const nav = page.waitForEvent("load", { timeout: 60000 });
+    await page.setInputFiles("#emuimportfile", backupPath);
+    await nav;
+    await waitStart();
+    const restored = logs.slice(from2).some((l) => l.includes("Respaldo restaurado al recargar"));
+    await page.click("#start");
+    const b2 = await waitBoots(from2);
+    checks.push(`${dialog && restored && b2 === "2" ? "✅" : "❌"} menú del emulador: «Importar partidas» con el juego andando (${dialog ? "pidió confirmación" : "SIN confirmación"} · ${restored ? "aplicado al recargar" : "NO aplicado"} · Arranques: ${b2})`);
   } catch (e) {
     checks.push("❌ app: " + String(e.message || e).split("\n")[0]);
   } finally {
@@ -379,9 +422,9 @@ for (const [bname, btype, query, upload] of CASES) {
     const loadBad = a.loadingSeen.filter((t) => !/^Cargando\.{1,3}$/.test(t));
     const loadOrder = a.loadingSeen.every((t, i) => !i || t.length === (a.loadingSeen[i - 1].length === 11 ? 9 : a.loadingSeen[i - 1].length + 1));
     checks.push(`${a.loadingSeen.length && !loadBad.length && loadOrder ? "✅" : "❌"} pantalla de carga: solo «Cargando.» «Cargando..» «Cargando...» en orden (${a.loadingSeen.length} cambios${loadBad.length ? " · otros textos: " + loadBad.slice(0, 3).join(" | ") : ""}${loadOrder ? "" : " · fuera de orden"})`);
-    checks.push(`${a.hidden === "OK" ? "✅" : "❌"} log escondido: se abre manteniendo apretados los FPS 2 s (${a.hidden})`);
+    checks.push(`${a.hidden.startsWith("OK") ? "✅" : "❌"} menú del emulador: se abre con «Emulador» y manteniendo apretados los FPS 2 s, con «Salir del juego», y «Log» abre el log (${a.hidden})`);
     checks.push(`${a.copy.startsWith("✅") ? "✅" : "❌"} copiar log (${a.copy})`);
-    checks.push(`${!a.ui.topbar.length ? "✅" : "❌"} barra de arriba: solo ✕ y FPS («${a.ui.topText}»${a.ui.topbar.length ? " · sobran " + a.ui.topbar.join(" ") : ""})`);
+    checks.push(`${!a.ui.topbar.length && /^Emulador \d+ FPS/.test(a.ui.topText) ? "✅" : "❌"} barra de arriba: solo «Emulador» y FPS («${a.ui.topText}»${a.ui.topbar.length ? " · sobran " + a.ui.topbar.join(" ") : ""})`);
     checks.push(`${/\[anil-web\] compatibilidad v\d+ cargada/.test(a.logs) ? "✅" : "❌"} precarga zz-anil-web.rb`);
     checks.push(`${/Game\.ini vía Win32API: OK "Anil Web Prueba"/.test(a.logs) ? "✅" : "❌"} Win32API GetPrivateProfileString`);
     checks.push(`${/HTTPLite \(sin red\): ERROR AnilWeb::NoNetworkError/.test(a.logs) && /HTTPLite con rescue MKXPError: OK atrapado/.test(a.logs) ? "✅" : "❌"} HTTPLite falso (también lo atrapa \`rescue MKXPError\`)`);

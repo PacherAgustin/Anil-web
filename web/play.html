@@ -37,8 +37,8 @@
 
     <div id="topbar">
       <!-- FPS al lado de la ✕ (pedido del usuario), en verde suave -->
-      <!-- El log se abre manteniendo apretado el contador de FPS ~2 s (pedido del usuario: bien escondido, sin botón) -->
-      <span class="tleft"><a href="./">✕</a><span id="fps"></span></span>
+      <!-- «Emulador» abre el menú del emulador (log, partidas, salir); también manteniendo apretados los FPS ~2 s -->
+      <span class="tleft"><button id="emubtn">Emulador</button><span id="fps"></span></span>
     </div>
 
     <div id="pad" hidden>
@@ -87,6 +87,18 @@
     <div id="notice" hidden>
       <div id="noticetext"></div>
       <div id="noticebtns"></div>
+    </div>
+
+    <!-- Menú del emulador (mantener apretados los FPS ~2 s): log y partidas -->
+    <div id="emumenu" hidden>
+      <div class="emubox">
+        <div class="emutitle">Menú del emulador</div>
+        <button id="emulog">📋 Log</button>
+        <button id="emuexport">📤 Exportar partidas</button>
+        <label id="emuimport">📥 Importar partidas (.zip)<input type="file" id="emuimportfile" accept=".zip,application/zip,application/x-zip-compressed" hidden /></label>
+        <a id="emuexit" href="./">✕ Salir del juego</a>
+        <button id="emuclose" class="secondary">Cerrar</button>
+      </div>
     </div>
 
     <div id="log" hidden>
