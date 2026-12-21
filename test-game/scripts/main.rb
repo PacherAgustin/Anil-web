@@ -384,10 +384,15 @@ frames = 0
 fps = 0.0
 t0 = anil_now
 redraw = true
+reloj_ant = System.uptime
 
 loop do
   Graphics.update
   Input.update
+  # Pausa del menú del emulador: al reanudar, el reloj del juego no tendría que saltar todo lo que duró la pausa.
+  reloj = System.uptime
+  anil_log(format("Salto del reloj: %.1f s en un cuadro", reloj - reloj_ant)) if reloj - reloj_ant > 1.0
+  reloj_ant = reloj
 
   if menu.visible
     if Input.repeat?(Input::DOWN)

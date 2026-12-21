@@ -219,9 +219,31 @@ async function session(context, query, t0, label, upload) {
     } catch (e) {
       copy = "error: " + e.message.split("\n")[0];
     }
+    // Menú del emulador = pausa: la imagen queda quieta (la pelota del juego de prueba no se mueve) y al cerrarlo
+    // el juego sigue, sin que el reloj del juego salte lo que duró la pausa.
+    let pause = "?";
+    try {
+      await page.click("#logclose").catch(() => {});
+      const shot = () => page.locator("canvas").screenshot();
+      const moving0 = !(await shot()).equals((await page.waitForTimeout(700), await shot()));
+      await page.click("#emubtn");
+      await page.waitForTimeout(800);
+      const p1 = await shot();
+      await page.waitForTimeout(3000);
+      const still = p1.equals(await shot());
+      const from = logs.length;
+      await page.click("#emuclose");
+      await page.waitForTimeout(1500);
+      const moving1 = !(await shot()).equals((await page.waitForTimeout(700), await shot()));
+      const jump = logs.slice(from).find((l) => l.includes("Salto del reloj"));
+      const paused = logs.some((l) => l.includes("Menú del emulador: juego en pausa"));
+      pause = moving0 && still && moving1 && !jump && paused ? "OK" : `antes ${moving0 ? "se mueve" : "QUIETO"} · en pausa ${still ? "quieto" : "SE MUEVE"} · después ${moving1 ? "se mueve" : "QUIETO"}${jump ? " · " + jump.replace(/^.*\] /, "") : ""}${paused ? "" : " · sin línea de pausa"}`;
+    } catch (e) {
+      pause = "error: " + e.message.split("\n")[0];
+    }
     const fps = ((await page.textContent("#fps")) || "").trim(); // FPS en la barra de arriba
     const loadingSeen = await page.evaluate(() => window.__loadingSeen || []);
-    return { st, copy, hidden, loadingSeen, backup, mountStall, fps, ui, logs: logs.join("\n") };
+    return { st, copy, hidden, pause, loadingSeen, backup, mountStall, fps, ui, logs: logs.join("\n") };
   } finally {
     await page.close();
   }
@@ -423,6 +445,7 @@ for (const [bname, btype, query, upload] of CASES) {
     const loadOrder = a.loadingSeen.every((t, i) => !i || t.length === (a.loadingSeen[i - 1].length === 11 ? 9 : a.loadingSeen[i - 1].length + 1));
     checks.push(`${a.loadingSeen.length && !loadBad.length && loadOrder ? "✅" : "❌"} pantalla de carga: solo «Cargando.» «Cargando..» «Cargando...» en orden (${a.loadingSeen.length} cambios${loadBad.length ? " · otros textos: " + loadBad.slice(0, 3).join(" | ") : ""}${loadOrder ? "" : " · fuera de orden"})`);
     checks.push(`${a.hidden.startsWith("OK") ? "✅" : "❌"} menú del emulador: se abre con «Emulador» y manteniendo apretados los FPS 2 s, con «Salir del juego», y «Log» abre el log (${a.hidden})`);
+    checks.push(`${a.pause === "OK" ? "✅" : "❌"} menú del emulador: el juego queda en pausa y sigue al cerrarlo (${a.pause})`);
     checks.push(`${a.copy.startsWith("✅") ? "✅" : "❌"} copiar log (${a.copy})`);
     checks.push(`${!a.ui.topbar.length && /^Emulador \d+ FPS/.test(a.ui.topText) ? "✅" : "❌"} barra de arriba: solo «Emulador» y FPS («${a.ui.topText}»${a.ui.topbar.length ? " · sobran " + a.ui.topbar.join(" ") : ""})`);
     checks.push(`${/\[anil-web\] compatibilidad v\d+ cargada/.test(a.logs) ? "✅" : "❌"} precarga zz-anil-web.rb`);

@@ -71,10 +71,35 @@ function fail(msg, err) {
 // contador de FPS ~2 s). Tiene el log, exportar/importar partidas y «✕ Salir del juego».
 // Con un error antes de jugar, el log se abre con «📋 Ver el log» o el botón del aviso.
 $("logopen").onclick = openLog;
+// Mientras el menú está abierto el juego queda en pausa (pedido del usuario): pausa de RetroArch, que deja de
+// llamar al core (no corren cuadros ni Ruby; el sonido se detiene). Al cerrarlo, sigue.
+let emu = null; // Nostalgist, cuando el juego ya arrancó
+let emuPaused = false;
 function openEmuMenu() {
+  if (!$("emumenu").hidden) return;
   $("emumenu").hidden = false;
+  if (emu && !emuPaused) {
+    try {
+      emu.pause();
+      emuPaused = true;
+      console.log("Menú del emulador: juego en pausa");
+    } catch (e) {
+      console.warn("No se pudo pausar:", e?.message || e);
+    }
+  }
 }
-const closeEmuMenu = () => ($("emumenu").hidden = true);
+function closeEmuMenu() {
+  $("emumenu").hidden = true;
+  if (emuPaused) {
+    emuPaused = false;
+    try {
+      emu.resume();
+      console.log("Menú del emulador: juego reanudado");
+    } catch (e) {
+      console.warn("No se pudo reanudar:", e?.message || e);
+    }
+  }
+}
 $("emubtn").onclick = openEmuMenu;
 $("emuexit").onclick = (e) => {
   if (engineStarted && !confirm("¿Salir del juego?\nLo que no guardaste se pierde.")) e.preventDefault();
@@ -917,6 +942,7 @@ async function main() {
     try {
       const before = engineLines;
       await nostalgist.start();
+      emu = nostalgist;
       phase("jugando");
       startMemoryReport(wasmMemory);
       startScreenHzReport();
