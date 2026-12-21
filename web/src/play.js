@@ -72,15 +72,21 @@ function fail(msg, err) {
 // Con un error antes de jugar, el log se abre con «📋 Ver el log» o el botón del aviso.
 $("logopen").onclick = openLog;
 // Mientras el menú está abierto el juego queda en pausa (pedido del usuario): pausa de RetroArch, que deja de
-// llamar al core (no corren cuadros ni Ruby; el sonido se detiene). Al cerrarlo, sigue.
+// llamar al core (no corren cuadros ni Ruby; el sonido se detiene). Al cerrarlo, sigue. Se aprieta su tecla de
+// pausa (input_pause_toggle = "pause"), que cambia de pausado a andando y al revés.
 let emu = null; // Nostalgist, cuando el juego ya arrancó
 let emuPaused = false;
+function togglePause() {
+  const e = emu.getEmulator();
+  e.keyboardDown("Pause");
+  setTimeout(() => e.keyboardUp("Pause"), 150);
+}
 function openEmuMenu() {
   if (!$("emumenu").hidden) return;
   $("emumenu").hidden = false;
   if (emu && !emuPaused) {
     try {
-      emu.pause();
+      togglePause();
       emuPaused = true;
       console.log("Menú del emulador: juego en pausa");
     } catch (e) {
@@ -93,7 +99,7 @@ function closeEmuMenu() {
   if (emuPaused) {
     emuPaused = false;
     try {
-      emu.resume();
+      togglePause();
       console.log("Menú del emulador: juego reanudado");
     } catch (e) {
       console.warn("No se pudo reanudar:", e?.message || e);
@@ -885,6 +891,9 @@ async function main() {
         input_player1_start: "alt", // Input::ALT
         input_player1_select: "nul", // (RetroArch le pone "rshift", que acá es la marca de "Menú")
         input_menu_toggle: "f1",
+        // Pausa del menú del emulador: tecla de RetroArch (se procesa en el hilo del motor, como los botones;
+        // la orden directa de Nostalgist, pause(), en el motor con hilos choca con WebGL desde la página).
+        input_pause_toggle: "pause",
       },
       retroarchCoreConfig: {
         "mkxp-z_saveStateSize": "256",
