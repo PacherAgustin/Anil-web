@@ -1003,9 +1003,17 @@ Memoria del juego de prueba: 128 → 184 MB.
   - Prueba automática: barra «Emulador» + FPS (sin ✕), el menú se abre con el botón y con los FPS, «Log» abre el log,
     y en la sesión de la app: «Exportar partidas» (se descarga con la partida) e «Importar partidas» con el juego
     andando (confirmación → recarga → «Arranques: 2»).
-  - **Recomendaciones pendientes de respuesta del usuario** (no hechas): «🔄 Reiniciar el juego» (recargar sin salir),
-    «↩️ Deshacer la última importación» (`respaldo-previo.zip`), «⏸ pausar el juego mientras el menú está abierto»,
-    y una línea chica con la versión del sitio.
+  - **Pausa mientras el menú está abierto** (pedido del usuario, 21-dic-2026): se aprieta la **tecla de pausa de
+    RetroArch** (`input_pause_toggle: "pause"`, tecla `Pause` con `getEmulator().keyboardDown/Up`, 150 ms) al abrir y
+    al cerrar. No corren cuadros ni Ruby y el sonido se detiene. **No usar `nostalgist.pause()`**: en el motor con
+    hilos llama a RetroArch desde la página y choca con WebGL (`reading 'useProgram'`); a veces pausaba y a veces no.
+    Al reanudar el reloj del juego **no salta** (el juego de prueba anota `Salto del reloj` si pasa > 1 s en un
+    cuadro). El log anota `Menú del emulador: juego en pausa / reanudado` y después un `tirón de ~N ms (motor N ms)`
+    del tiempo en pausa (es esperable). Verificado en el CI (commit `72d1f82`): imagen quieta en pausa, se mueve al
+    cerrar, sin salto del reloj, en chromium con y sin hilos y webkit sin hilos.
+  - Prueba de la pantalla de carga: si el vigía recarga la página (montaje de OPFS trabado) se vuelve a mirar.
+  - **Recomendaciones que el usuario no eligió** (21-dic-2026; no hacer salvo que las pida): «🔄 Reiniciar el
+    juego», «↩️ Deshacer la última importación» (`respaldo-previo.zip`) y la versión del sitio al pie del menú.
 - **Verificado en el CI** (commit `87bb97e`, run 50555857610): ✅ `barra de arriba: solo ✕ y FPS («✕ 60 FPS / 60»)`,
   ✅ `log escondido … (OK)` y ✅ `copiar log` en chromium con hilos (con el .zip subido y el juego de prueba con y
   sin memoria propia), chromium sin hilos y webkit sin hilos · ✅ todo lo anterior; ❌ webkit con hilos (esperable).
